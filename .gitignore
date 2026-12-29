@@ -1,0 +1,12 @@
+target/
+*.iml
+.idea/
+.vscode/
+.DS_Store
+
+CLAUDE.md
+docs/PROGRESS.md
+.claude/
+.tools/
+graphify-out/
+.graphifyignore
