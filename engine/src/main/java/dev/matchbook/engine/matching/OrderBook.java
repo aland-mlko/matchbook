@@ -210,4 +210,9 @@ public final class OrderBook {
     public long lastEventSequence() {
         return lastEventSequence;
     }
+
+    public BookSnapshot snapshot() {
+        return new BookSnapshot(instrument.symbol(), restingOrders(Side.BUY), restingOrders(Side.SELL),
+                lastEventSequence, lastTradeId);
+    }
 }

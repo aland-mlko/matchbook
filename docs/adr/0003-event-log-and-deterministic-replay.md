@@ -34,3 +34,19 @@ prove it in a test. Read models (ledger, query) need an ordered stream of facts.
   matching logic, so it cannot catch matching non-determinism.
 - Database as the book's source of truth: too slow for matching, and it hides
   the design this project is meant to show.
+
+## As built (Phase 2)
+- `Sequencer` is the only place time and ids enter. It reads time through
+  an injected `TimeSource`, so it is deterministic in tests too. It
+  journals each command and then routes it, under one lock, so journal order
+  equals sequence order. On start it resumes numbering from the journal.
+- `FileCommandJournal` writes one plain-text line per command
+  (`P|seq|time|symbol|orderId|account|side|type|tif|price|qty`), flushed on
+  every append. No fsync: durability against power loss is out of scope.
+- `EventSourcedBook` rebuilds a book from events alone, without any
+  matching logic. That makes it an independent oracle for the engine, and
+  the `query` read models can reuse it.
+- `ReplayTest` runs a seeded random workload (5,000 commands, 3 symbols,
+  20 seeds) through the live threaded engine, replays the file journal
+  into a fresh engine, and requires identical events and books per symbol,
+  plus an identical book rebuilt from events.

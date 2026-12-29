@@ -27,3 +27,13 @@ that thread reads or writes the book. Results leave as events through an
 - Lock per book: contention and lock-ordering bugs, no gain in determinism.
 - LMAX Disruptor: faster queues, but an external dependency in `engine`.
   Revisit only if JMH (Phase 5) shows the queue is the bottleneck.
+
+## As built (Phase 2)
+- `SymbolWorker` drains a bounded queue of tasks on its own platform thread
+  named `engine-<symbol>`. Commands, snapshots and shutdown are all tasks, so
+  even reading the book happens on the writer thread and needs no lock.
+- Backpressure is checked by the `Sequencer` *before* a sequence number is
+  assigned. A refused command (`ENGINE_BUSY`) never reaches the journal, so
+  replay cannot see a command the live system dropped.
+- If a worker throws, it records the failure and refuses further work for
+  that symbol only. Other symbols keep trading.

@@ -10,8 +10,8 @@ Java 25 · Spring Boot 4 · PostgreSQL · Kafka · Docker · Prometheus · Grafa
 | Phase | Scope                                              | State       |
 |-------|----------------------------------------------------|-------------|
 | 1     | Matching engine: limit and market orders, tests    | Done        |
-| 2     | Event log and a replay test that rebuilds the book | Next        |
-| 3     | REST API, pre-trade risk, double-entry ledger      | Planned     |
+| 2     | Event log and a replay test that rebuilds the book | Done        |
+| 3     | REST API, pre-trade risk, double-entry ledger      | Next        |
 | 4     | Live WebSocket prices and an order book screen     | Planned     |
 | 5     | JMH benchmarks, load tests, dashboards, CI         | Planned     |
 
@@ -72,6 +72,8 @@ including what was rejected, is in the linked decision record.
 | **Flyweight** | [`InstrumentRegistry`](engine/src/main/java/dev/matchbook/engine/instrument/InstrumentRegistry.java), [`Instrument`](engine/src/main/java/dev/matchbook/engine/instrument/Instrument.java) | Every order refers to an instrument. One shared, immutable instance per symbol means no copies that can disagree, and identity comparison. | [0006](docs/adr/0006-flyweight-for-instruments.md) |
 | **Immutable records** | [`Order`](engine/src/main/java/dev/matchbook/engine/order/Order.java), [`WorkingOrder`](engine/src/main/java/dev/matchbook/engine/order/WorkingOrder.java), [`command`](engine/src/main/java/dev/matchbook/engine/command), [`event`](engine/src/main/java/dev/matchbook/engine/event) | Commands and events cross threads and are replayed. Values that cannot change are safe to share and easy to compare. Sealed hierarchies make every `switch` exhaustive. | [0007](docs/adr/0007-immutable-records-for-orders-and-events.md) |
 | **State** | [`OrderState`](engine/src/main/java/dev/matchbook/engine/order/OrderState.java) | Illegal lifecycle moves (fill after cancel, cancel after fill) are a classic exchange bug. Each state allows only its own transitions; anything else throws. | [0008](docs/adr/0008-state-pattern-for-order-lifecycle.md) |
+| **Single writer** | [`SymbolWorker`](engine/src/main/java/dev/matchbook/engine/runtime/SymbolWorker.java), [`MatchingEngine`](engine/src/main/java/dev/matchbook/engine/runtime/MatchingEngine.java) | A book is mutated by every order. One thread per symbol owns it, so matching code has no locks and cannot race. Even snapshots are tasks on that thread. | [0002](docs/adr/0002-single-writer-thread-per-symbol.md) |
+| **Event sourcing** | [`Sequencer`](engine/src/main/java/dev/matchbook/engine/sequencer/Sequencer.java), [`FileCommandJournal`](engine/src/main/java/dev/matchbook/engine/journal/FileCommandJournal.java), [`EventSourcedBook`](engine/src/main/java/dev/matchbook/engine/replay/EventSourcedBook.java) | The book must survive a restart exactly. Commands are sequenced and journaled; replaying them rebuilds the same book, and the events alone rebuild it again. | [0003](docs/adr/0003-event-log-and-deterministic-replay.md) |
 | **Chain of Responsibility** | `risk` (Phase 3) | Ordered pre-trade checks where the first failure stops the rest with a precise reason. | [0009](docs/adr/0009-chain-of-responsibility-for-risk.md) |
 | **CQRS** | `query` (Phase 3) | Reads must never touch the engine's writer threads. | [0011](docs/adr/0011-cqrs-read-models.md) |
 
@@ -95,6 +97,23 @@ The engine implements these rules, and each has a named test in
 7. The engine is deterministic: time and ids come in on the command, so the
    same commands always produce the same events.
 
+## How replay is proven
+
+[`ReplayTest`](engine/src/test/java/dev/matchbook/engine/replay/ReplayTest.java)
+runs 20 seeded random workloads. Each one is 5,000 orders and cancels over
+three symbols, including partial fills, sweeps, IOC, market orders,
+self-trades, bad prices and cancels by the wrong account. Each workload goes
+through the live, multi-threaded engine, and then:
+
+1. the file journal is replayed into a fresh engine, and each symbol's
+   event stream and book must be identical;
+2. the book is rebuilt from events alone by `EventSourcedBook`, which has no
+   matching logic, and must also be identical.
+
+The `Sequencer` refuses work when a queue is full *before* it assigns a
+sequence number, so the journal never holds a command the live engine
+dropped.
+
 ## Build and run
 
 Requires JDK 25. Maven comes with the wrapper.
@@ -113,6 +132,10 @@ engine/src/main/java/dev/matchbook/engine/
   command/      PlaceOrder, CancelOrder                (sealed records)
   event/        OrderAccepted, TradeExecuted, ...      (sealed records)
   matching/     OrderBook, PriceLevel, strategies      (Strategy)
+  runtime/      MatchingEngine, SymbolWorker           (single writer)
+  sequencer/    Sequencer, requests, Submission        (time and ids enter here)
+  journal/      CommandJournal, file and memory impls  (append-only log)
+  replay/       EventSourcedBook                       (rebuild from events)
 docs/
   PLAN.md       phases and exit criteria
   adr/          architecture decision records

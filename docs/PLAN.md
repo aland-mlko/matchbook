@@ -62,7 +62,7 @@ Each phase ends with a green `./mvnw verify` and any new ADRs. A phase is "done"
   across levels, market order on empty book, IOC remainder, cancel of
   resting / filled / unknown order, self-trade rule (cancel taker remainder), fee maths.
 
-### Phase 2 — Event log and replay
+### Phase 2 — Event log and replay ✅
 - `Sequencer` stamps every command with a global sequence and timestamp
   (the only source of time and ids for the engine).
 - One writer thread per symbol (`SymbolWorker`) fed by a bounded queue.
